@@ -300,6 +300,29 @@ test("a busy router session is treated like an unreachable router: back off and 
   await h.pollers.stop();
 });
 
+test("a probe that fails with a bad answer while unreachable keeps probing instead of going silent", async () => {
+  const outcomes: Array<Error | undefined> = [
+    named("Unreachable", "no route"),
+    named("BadResponse", "router sent junk"),
+    named("BadResponse", "router sent junk again"),
+    undefined,
+  ];
+  const h = harness({
+    signal: async () => {
+      const next = outcomes.shift();
+      if (next) throw next;
+      return { rsrp: -90 };
+    },
+  });
+  h.pollers.start();
+  await h.timers.flush();
+  assert.deepEqual(h.links, ["connecting", "unreachable"]);
+  // Backoff is capped at 5 minutes, so an hour is plenty for every probe.
+  await h.timers.advance(60 * 60 * SEC);
+  assert.deepEqual(h.links, ["connecting", "unreachable", "ok"]);
+  await h.pollers.stop();
+});
+
 function smsHarness(
   counts: Array<{ inbox: number; unread: number } | Error>,
   reportsPerPage = 0,

@@ -234,6 +234,14 @@ export function createPollers(opts: PollersOptions): Pollers {
       return;
     } else {
       log(`${kind} poll failed: ${outcome.message}`);
+      if (link === "unreachable" && kind === "signal") {
+        // The router answered, but wrongly, so it is still not usable. This
+        // probe is the only thing scheduled while unreachable: without
+        // another one nothing would ever poll again.
+        backoffMs = Math.min(maxBackoff, (backoffMs || intervalOf.signal) * 2);
+        schedule("signal", backoffMs);
+        return;
+      }
     }
     if (scheduled && link !== "unreachable") schedule(kind, intervalOf[kind]);
   };
