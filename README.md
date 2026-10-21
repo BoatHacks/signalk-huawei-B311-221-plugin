@@ -7,12 +7,17 @@ and lets you read and send SMS from a small web page.
 
 ![Webapp](docs/images/webapp.png)
 
-> **Status: early release.** Checked against one real B311-221 (software
-> 11.0.2.2, WebUI 11.0.2.1): login, signal, connection, traffic, receiving
-> SMS, and sending SMS as 7-bit and UCS2 text all work. The whole plugin has
-> been run inside a Signal K server only against a mock router, and other
-> firmware versions are untested. If your router answers differently, please
-> open an issue (`scripts/capture-fixtures.mjs` records what it sends).
+On a phone:
+
+<img src="docs/images/webapp-phone.png" alt="The web page on a phone" width="300">
+
+> **Status: early release, running on one boat.** Checked against one
+> real B311-221 (software 11.0.2.2, WebUI 11.0.2.1) and running in a real
+> Signal K server: login, signal, connection, traffic, receiving SMS, sending
+> SMS as 7-bit and UCS2 text, and delivery reports all work. Other firmware
+> versions are untested, as are several admin sessions open at once. If your
+> router answers differently, please open an issue
+> (`scripts/capture-fixtures.mjs` records what it sends).
 > Details: [docs/SPEC.md](docs/SPEC.md) §13 and
 > [docs/OPEN_QUESTIONS.md](docs/OPEN_QUESTIONS.md).
 
@@ -26,13 +31,20 @@ and lets you read and send SMS from a small web page.
   `meta.zones`, raised by the server.
 - **Data plan tracking.** Set your plan size and reset day; the plugin counts
   usage itself (robust against router reboots) and raises notifications at
-  80 % and 95 % by default.
+  80 % and 95 % by default. Installed in the middle of a billing cycle? Press
+  **Set used data** on the web page and enter the figure your carrier shows;
+  the plugin keeps counting from there. The correction ends with the cycle.
 - **SMS.** Receive (a notification per new message) and send, from the web
-  page or the REST API. Sending, deleting and resetting the plan need admin
-  rights.
+  page or the REST API. Messages you send appear in the list with the
+  received ones, ordered by time, and get a check mark once the router files
+  the delivery report (a cross if the send failed). The plugin keeps the
+  newest 50 sent messages itself, because the router has no outbox for it.
+  Sending, deleting and changing the plan need admin rights.
 - **A web page** in the style of [Status
-  Tiles](https://github.com/meri-imperiumi/signalk-status-tiles), working
-  offline with nothing loaded from the internet.
+  Tiles](https://github.com/meri-imperiumi/signalk-status-tiles) (flat
+  panels, state-coloured borders and corner brackets, day and night colours
+  that follow `environment.mode`), working offline with nothing loaded from
+  the internet. On a phone it shows Status and SMS as two tabs.
 - **Status Tiles tiles.** The plugin offers a ready-made tile set (signal,
   connection, data plan, router link, SMS) that you can add with the `+`
   button in Status Tiles.
@@ -44,6 +56,12 @@ In the Signal K admin UI under Plugin Config: the router address
 optionally the plan size, reset day and warning thresholds. The plugin logs
 in to the router with one session and keeps it. **That can log you out of the
 router's own web page**, because the router allows few admin sessions.
+
+Limits of the delivery marks: a delivery report carries only the recipient's
+number and a time, so each one is matched to the oldest sent message still
+waiting for a report to that number. A long message that goes out in several
+parts can tick a later message early, and a report that arrives more than a
+day late is not matched.
 
 ## Security
 
