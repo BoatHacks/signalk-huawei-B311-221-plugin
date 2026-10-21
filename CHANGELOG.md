@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+## 0.1.6 - 2026-10-21
+
 - Fixed: after the router had been unreachable, a probe that failed with a
   bad answer (instead of a network error) was never retried, so the plugin
   stayed on "Router unreachable" with no further polling until it was
