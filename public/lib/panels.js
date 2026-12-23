@@ -1,6 +1,6 @@
 // Read-only status panels: signal, connection, data plan.
 
-import { el } from "./dom.js";
+import { button, el, setClass, setText } from "./dom.js";
 import {
   daysUntil,
   formatBytes,
@@ -14,30 +14,30 @@ import { baseCss } from "./styles.js";
 
 const THEME = { green: "green", amber: "amber", red: "red", neutral: "" };
 
+// Each panel builds its DOM once; the data setters only change text, classes
+// and attributes, so focus and CSS transitions survive a poll.
 class Panel extends HTMLElement {
-  #root = this.attachShadow({ mode: "open" });
   constructor() {
     super();
+    const root = this.attachShadow({ mode: "open" });
     const style = el("style");
     style.textContent = baseCss + this.constructor.css;
-    this.#root.append(style);
+    this.panel = el("section", "panel");
+    root.append(style, this.panel);
   }
-  /** Replace the panel body. */
-  mount(node) {
-    for (const n of [...this.#root.childNodes])
-      if (n.nodeName !== "STYLE") n.remove();
-    this.#root.append(node);
+  setTone(tone) {
+    setClass(this.panel, tone ? `panel ${tone}` : "panel");
   }
   static css = "";
 }
 
-const bars = (fraction, n = 5) => {
-  const wrap = el("div", "bars");
-  const lit = Math.round(fraction * n);
-  for (let i = 0; i < n; i++) wrap.append(el("i", i < lit ? "on" : ""));
-  wrap.setAttribute("aria-hidden", "true");
-  return wrap;
-};
+const BAR_COUNT = 5;
+const METRICS = [
+  ["RSRP", "rsrp", "dBm"],
+  ["SINR", "sinr", "dB"],
+  ["RSSI", "rssi", "dBm"],
+  ["RSRQ", "rsrq", "dB"],
+];
 
 export class LteSignal extends Panel {
   static css = `
@@ -55,39 +55,48 @@ export class LteSignal extends Panel {
     .bars i { flex: 1; background: rgba(var(--color-grey-rgb), 0.5); }
     .bars i.on { background: var(--c); }
   `;
+  #metrics = new Map();
+
+  constructor() {
+    super();
+    const grid = el("div", "grid");
+    for (const [label, key, unit] of METRICS) {
+      const box = el("div", "m");
+      const value = el("span", "", "-");
+      const val = el("div", "val mono");
+      val.append(value, el("small", "", unit));
+      const wrap = el("div", "bars");
+      wrap.setAttribute("aria-hidden", "true");
+      const bars = Array.from({ length: BAR_COUNT }, () => el("i"));
+      wrap.append(...bars);
+      box.append(el("div", "name", label), val, wrap);
+      grid.append(box);
+      this.#metrics.set(key, { box, value, bars });
+    }
+    this.panel.append(el("h2", "", "Signal quality"), grid);
+  }
+
   /** @param {{signal?: object, stale: boolean}} d */
   set data({ signal, stale }) {
-    const s = signal ?? {};
-    const defs = [
-      ["RSRP", "rsrp", s.rsrp, "dBm"],
-      ["SINR", "sinr", s.sinr, "dB"],
-      ["RSSI", "rssi", s.rssi, "dBm"],
-      ["RSRQ", "rsrq", s.rsrq, "dB"],
-    ];
-    const panel = el("section", "panel");
-    panel.append(el("h2", "", "Signal quality"));
-    const grid = el("div", "grid");
     let worst = "neutral";
-    for (const [label, key, value, unit] of defs) {
-      const state = metricState(key, value, { stale });
+    for (const [key, { box, value, bars }] of this.#metrics) {
+      const v = signal?.[key];
+      const state = metricState(key, v, { stale });
       if (
         state === "red" ||
         (state === "amber" && worst !== "red") ||
         (state === "green" && worst === "neutral")
       )
         worst = state;
-      const known =
-        !stale && typeof value === "number" && Number.isFinite(value);
-      const m = el("div", `m ${THEME[state]}`.trim());
-      m.append(el("div", "name", label));
-      const v = el("div", "val mono", known ? formatNumber(value) : "-");
-      v.append(el("small", "", unit));
-      m.append(v, bars(known ? metricFraction(key, value) : 0));
-      grid.append(m);
+      const known = !stale && typeof v === "number" && Number.isFinite(v);
+      setClass(box, `m ${THEME[state]}`.trim());
+      setText(value, known ? formatNumber(v) : "-");
+      const lit = known ? Math.round(metricFraction(key, v) * BAR_COUNT) : 0;
+      bars.forEach((bar, i) => {
+        setClass(bar, i < lit ? "on" : "");
+      });
     }
-    if (THEME[worst]) panel.classList.add(THEME[worst]);
-    panel.append(grid);
-    this.mount(panel);
+    this.setTone(THEME[worst]);
   }
 }
 
@@ -100,55 +109,73 @@ export class LteConnection extends Panel {
               background: rgba(var(--color-red-rgb), 0.16); color: var(--color-red); }
     .banner.warn { border-color: var(--color-orange); background: rgba(var(--color-orange-rgb), 0.16); color: var(--color-orange); }
   `;
+  #banner = el("p", "banner");
+  #cells = [];
+
+  constructor() {
+    super();
+    const dl = el("dl");
+    for (const label of [
+      "Link",
+      "Operator",
+      "Network",
+      "Band",
+      "Cell",
+      "Roaming",
+      "WAN IP",
+    ]) {
+      const dd = el("dd", "mono", "-");
+      this.#cells.push(dd);
+      dl.append(el("dt", "", label), dd);
+    }
+    this.#banner.hidden = true;
+    this.panel.append(el("h2", "", "Connection"), this.#banner, dl);
+  }
+
   /** @param {{status?: object, stale: boolean}} d */
   set data({ status, stale }) {
     const st = status ?? {};
     const link = st.link;
     const c = st.connection ?? {};
     const sig = st.signal ?? {};
-    const panel = el("section", "panel");
-    panel.append(el("h2", "", "Connection"));
-    if (link === "unreachable") {
-      panel.append(
-        el("p", "banner", "Router unreachable. Values shown as unknown."),
-      );
-    } else if (link === "auth-failed") {
-      panel.append(
-        el(
-          "p",
-          "banner",
-          "Router login failed. Check the username and password in the plugin settings.",
-        ),
-      );
-    } else if (link === "connecting") {
-      panel.append(el("p", "banner warn", "Connecting to router..."));
+    const banner = {
+      unreachable: ["banner", "Router unreachable. Values shown as unknown."],
+      "auth-failed": [
+        "banner",
+        "Router login failed. Check the username and password in the plugin settings.",
+      ],
+      connecting: ["banner warn", "Connecting to router..."],
+    }[link];
+    this.#banner.hidden = !banner;
+    if (banner) {
+      setClass(this.#banner, banner[0]);
+      setText(this.#banner, banner[1]);
     }
     const dash = (v) =>
       stale || v === undefined || v === null || v === "" ? "-" : String(v);
     const yes = (v) =>
       stale || typeof v !== "boolean" ? "-" : v ? "yes" : "no";
-    const rows = [
-      ["Link", link ?? "-"],
-      ["Operator", dash(st.operator?.name)],
-      ["Network", dash(sig.networkType)],
-      ["Band", dash(sig.band)],
-      ["Cell", dash(sig.cellId)],
-      ["Roaming", yes(c.roaming)],
-      ["WAN IP", dash(c.wanIp)],
+    const values = [
+      link ?? "-",
+      dash(st.operator?.name),
+      dash(sig.networkType),
+      dash(sig.band),
+      dash(sig.cellId),
+      yes(c.roaming),
+      dash(c.wanIp),
     ];
-    const dl = el("dl");
-    for (const [k, v] of rows) dl.append(el("dt", "", k), el("dd", "mono", v));
-    const tone =
+    values.forEach((v, i) => {
+      setText(this.#cells[i], String(v));
+    });
+    this.setTone(
       !stale && c.serviceAvailable && link === "ok"
         ? c.roaming
           ? "amber"
           : "green"
         : link === "unreachable" || link === "auth-failed"
           ? "red"
-          : "";
-    if (tone) panel.classList.add(tone);
-    panel.append(dl);
-    this.mount(panel);
+          : "",
+    );
   }
 }
 
@@ -160,96 +187,168 @@ export class LtePlan extends Panel {
     dl { margin: 0; display: grid; grid-template-columns: max-content 1fr; gap: 6px 16px; }
     dt { color: var(--text-muted); } dd { margin: 0; text-align: right; }
     .actions { margin-top: 14px; display: flex; gap: 8px; flex-wrap: wrap; }
+    form { margin-top: 14px; display: grid; gap: 8px; }
+    .hint { margin: 0; font-size: 0.85rem; color: var(--text-muted); }
+    .error { margin: 0; color: var(--color-red); }
   `;
+  #d = {};
+  #refs = {};
+
+  constructor() {
+    super();
+    const missing = el(
+      "p",
+      "muted",
+      "Not configured. Set the plan size and reset day in the plugin settings.",
+    );
+    const body = el("div");
+    const big = el("div", "big mono", "-");
+    const gauge = el("div", "gauge");
+    gauge.setAttribute("role", "progressbar");
+    gauge.setAttribute("aria-label", "Data used");
+    gauge.setAttribute("aria-valuemin", "0");
+    gauge.setAttribute("aria-valuemax", "100");
+    const fill = el("div", "fill");
+    gauge.append(fill);
+    const dl = el("dl");
+    const cells = ["Used", "Remaining", "Plan size", "Resets in"].map(
+      (label) => {
+        const dd = el("dd", "mono", "-");
+        dl.append(el("dt", "", label), dd);
+        return dd;
+      },
+    );
+
+    const actions = el("div", "actions");
+    const set = button("Set used data", () => this.#openForm());
+    const reset = button("Restart plan period", () => {
+      if (
+        globalThis.confirm(
+          "Restart the plan period now? Used data is reset to zero.",
+        )
+      )
+        this.#d.onReset?.();
+    });
+    actions.append(set, reset);
+
+    // type="text" with inputmode="decimal": "12,5" is as good as "12.5".
+    const form = el("form");
+    form.noValidate = true;
+    const label = el("label", "", "Used so far (GB)");
+    label.htmlFor = "used";
+    const input = el("input");
+    Object.assign(input, { id: "used", type: "text", autocomplete: "off" });
+    input.inputMode = "decimal";
+    const hint = el(
+      "p",
+      "hint",
+      "As your carrier shows it for this plan period. The plugin keeps counting from there.",
+    );
+    hint.id = "used-hint";
+    input.setAttribute("aria-describedby", "used-hint");
+    const error = el("p", "error");
+    error.setAttribute("role", "alert");
+    const save = el("button", "", "Save");
+    save.type = "submit";
+    const buttons = el("div", "actions");
+    buttons.append(
+      save,
+      button("Cancel", () => this.#closeForm()),
+    );
+    form.append(label, input, hint, error, buttons);
+    form.hidden = true;
+    form.addEventListener("submit", (e) => {
+      e.preventDefault();
+      const gb = parseGigabytes(input.value);
+      if (gb === undefined) {
+        setText(error, "Please enter a number of GB, for example 12.5");
+        input.focus();
+        return;
+      }
+      this.#closeForm();
+      this.#d.onSetUsed?.(Math.round(gb * 1e9));
+    });
+    form.addEventListener("keydown", (e) => {
+      if (e.key === "Escape") this.#closeForm();
+    });
+
+    body.append(big, gauge, dl, actions, form);
+    body.hidden = true;
+    this.panel.append(el("h2", "", "Data plan"), missing, body);
+    this.#refs = {
+      missing,
+      body,
+      big,
+      gauge,
+      fill,
+      cells,
+      actions,
+      set,
+      reset,
+      form,
+      input,
+      error,
+    };
+  }
+
+  #openForm() {
+    const { actions, form, input, error } = this.#refs;
+    const used = this.#d.plan?.usedBytes;
+    input.value = Number.isFinite(used)
+      ? String(Math.round(used / 1e7) / 100)
+      : "";
+    setText(error, "");
+    actions.hidden = true;
+    form.hidden = false;
+    input.focus();
+    input.select();
+  }
+
+  #closeForm() {
+    const { actions, form, set } = this.#refs;
+    if (form.hidden) return;
+    form.hidden = true;
+    actions.hidden = false;
+    set.focus();
+  }
+
   /** @param {{plan?: object, stale: boolean, canWrite: boolean}} d */
-  set data({ plan, stale, canWrite, onReset, onSetUsed, now = Date.now() }) {
-    const panel = el("section", "panel");
-    panel.append(el("h2", "", "Data plan"));
+  set data(d) {
+    this.#d = d;
+    const { plan, stale, canWrite, onReset, onSetUsed, now = Date.now() } = d;
+    const r = this.#refs;
+    r.missing.hidden = Boolean(plan);
+    r.body.hidden = !plan;
     if (!plan) {
-      panel.append(
-        el(
-          "p",
-          "muted",
-          "Not configured. Set the plan size and reset day in the plugin settings.",
-        ),
-      );
-      this.mount(panel);
+      this.setTone("");
       return;
     }
     const ratio =
       plan.usedRatio ??
       (plan.totalBytes ? plan.usedBytes / plan.totalBytes : undefined);
-    const state = stale ? "neutral" : planState(ratio);
-    if (THEME[state]) panel.classList.add(THEME[state]);
+    this.setTone(THEME[stale ? "neutral" : planState(ratio)]);
     const pct =
       typeof ratio === "number" ? Math.min(100, Math.max(0, ratio * 100)) : 0;
-    panel.append(
-      el(
-        "div",
-        "big mono",
-        typeof ratio === "number" ? `${Math.round(ratio * 100)} %` : "-",
-      ),
+    setText(
+      r.big,
+      typeof ratio === "number" ? `${Math.round(ratio * 100)} %` : "-",
     );
-    const gauge = el("div", "gauge");
-    gauge.setAttribute("role", "progressbar");
-    gauge.setAttribute("aria-valuenow", String(Math.round(pct)));
-    gauge.setAttribute("aria-valuemin", "0");
-    gauge.setAttribute("aria-valuemax", "100");
-    const fill = el("div", "fill");
-    fill.style.width = `${pct}%`;
-    gauge.append(fill);
-    panel.append(gauge);
+    r.gauge.setAttribute("aria-valuenow", String(Math.round(pct)));
+    r.fill.style.width = `${pct}%`;
     const days = daysUntil(plan.periodEnd, now);
-    const dl = el("dl");
-    dl.append(
-      el("dt", "", "Used"),
-      el("dd", "mono", formatBytes(plan.usedBytes)),
-      el("dt", "", "Remaining"),
-      el("dd", "mono", formatBytes(plan.remainingBytes)),
-      el("dt", "", "Plan size"),
-      el("dd", "mono", formatBytes(plan.totalBytes)),
-      el("dt", "", "Resets in"),
-      el(
-        "dd",
-        "mono",
-        days === undefined ? "-" : `${days} day${days === 1 ? "" : "s"}`,
-      ),
-    );
-    panel.append(dl);
-    if (canWrite && (onReset || onSetUsed)) {
-      const actions = el("div", "actions");
-      if (onSetUsed) {
-        const set = el("button", "", "Set used data");
-        set.type = "button";
-        set.addEventListener("click", () => {
-          const answer = globalThis.prompt(
-            "Data used so far in this plan period, in GB, as your carrier shows it. The plugin keeps counting from there.",
-            String(Math.round(plan.usedBytes / 1e7) / 100),
-          );
-          if (answer === null) return;
-          const gb = parseGigabytes(answer);
-          if (gb === undefined) {
-            globalThis.alert("Please enter a number of GB, for example 12.5");
-            return;
-          }
-          onSetUsed(Math.round(gb * 1e9));
-        });
-        actions.append(set);
-      }
-      const b = el("button", "", "Restart plan period");
-      b.type = "button";
-      b.addEventListener("click", () => {
-        if (
-          globalThis.confirm(
-            "Restart the plan period now? Used data is reset to zero.",
-          )
-        )
-          onReset();
-      });
-      if (onReset) actions.append(b);
-      panel.append(actions);
-    }
-    this.mount(panel);
+    [
+      formatBytes(plan.usedBytes),
+      formatBytes(plan.remainingBytes),
+      formatBytes(plan.totalBytes),
+      days === undefined ? "-" : `${days} day${days === 1 ? "" : "s"}`,
+    ].forEach((v, i) => {
+      setText(r.cells[i], v);
+    });
+    r.set.hidden = !onSetUsed;
+    r.reset.hidden = !onReset;
+    const writable = canWrite && Boolean(onReset || onSetUsed);
+    if (!writable) r.form.hidden = true;
+    r.actions.hidden = !writable || !r.form.hidden;
   }
 }
 

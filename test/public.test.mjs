@@ -70,3 +70,15 @@ test("mode: parse, apply, fetch with fallback to day", async () => {
   };
   assert.equal(await fetchMode(boom), "day");
 });
+
+test("favicon is the appIcon, theme-color matches the canvas", () => {
+  const html = readFileSync(join(publicDir, "index.html"), "utf8");
+  const pkg = JSON.parse(
+    readFileSync(join(publicDir, "..", "package.json"), "utf8"),
+  );
+  assert.ok(
+    html.includes(`rel="icon" type="image/png" href="${pkg.signalk.appIcon}"`),
+  );
+  const base = /--bg-base:\s*(#[0-9a-f]{6})/.exec(html)?.[1];
+  assert.ok(html.includes(`<meta name="theme-color" content="${base}" />`));
+});
