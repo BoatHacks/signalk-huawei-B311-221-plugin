@@ -227,12 +227,23 @@ An embedded webapp, listed in the Signal K server's webapps, shows:
 Style: visually consistent with the Status Tiles webapp, which uses
 the Signal K plugin UI spec theme. Concretely:
 
-- Dark base in both modes, never a white mode. Pure black page
-  background with slightly lighter panels.
+- Dark base in both modes, never a white mode. Page background
+  `#080a0c` (the Signal K visuals guideline, also the `theme-color`)
+  with slightly lighter panels.
 - Day/night mode applied as `data-mode` on `<html>`, driven by the
   server's `environment.mode` value, with the same semantic colour
   custom properties (green, teal, orange, red, grey) at day and night
   intensity. Status colours here map to signal and plan health.
+- Times are ship time from `environment.time.timezoneOffset`, without
+  a suffix, or UTC with a trailing `Z` when there is none; dates are
+  `YYYY-MM-DD`. The browser's timezone is never used.
+- Touch targets are at least 48 x 48 px. Inputs have a bottom border
+  only; buttons have a 1px theme-colour (teal) border and invert on
+  hover and press.
+- Components build their DOM once and update it in place.
+- Day/night mode and the timezone offset are polled over REST every
+  30 s. This is a deliberate exception to the guideline's throttled
+  WebSocket: the page has no socket and everything else on it is polled.
 - Flat panels: no border radius, no shadows. `system-ui` for text and a
   monospace face for numeric readouts.
 - Plain vanilla web components and ES modules, as Status Tiles does.

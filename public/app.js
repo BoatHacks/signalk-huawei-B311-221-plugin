@@ -1,6 +1,6 @@
 // Huawei B311 webapp: polls the plugin REST API and renders four panels.
 import { ApiError, api } from "./lib/api.js";
-import { el } from "./lib/dom.js";
+import { el, setText } from "./lib/dom.js";
 import {
   formatAge,
   isStale,
@@ -8,10 +8,11 @@ import {
   sendOutcome,
   writeDenial,
 } from "./lib/format.js";
-import { startModePolling } from "./lib/mode.js";
+import { MODE_POLL_MS, startModePolling } from "./lib/mode.js";
 import "./lib/panels.js";
 import "./lib/sms-panel.js";
 import { baseCss } from "./lib/styles.js";
+import { fetchTimezoneOffset, formatClock } from "./lib/time.js";
 
 const STATUS_POLL_MS = 10_000;
 const SMS_POLL_MS = 30_000;
@@ -69,6 +70,8 @@ class LteApp extends HTMLElement {
   #canWrite = true;
   #messages = [];
   #smsError = null;
+  #offsetMinutes = null; // ship's UTC offset; null shows UTC
+  #noticeKey = "";
   #timers = [];
   #refs = {};
   #tab = "status";
@@ -132,6 +135,7 @@ class LteApp extends HTMLElement {
     };
 
     this.#timers.push(startModePolling());
+    this.#timers.push(setInterval(() => this.#pollTimezone(), MODE_POLL_MS));
     this.#timers.push(setInterval(() => this.#tick(), 1000));
     this.#timers.push(
       setInterval(() => !document.hidden && this.#pollStatus(), STATUS_POLL_MS),
@@ -143,6 +147,7 @@ class LteApp extends HTMLElement {
     this.#render();
     this.#pollStatus();
     this.#pollSms();
+    this.#pollTimezone();
   }
 
   disconnectedCallback() {
@@ -158,12 +163,13 @@ class LteApp extends HTMLElement {
   };
 
   #tick() {
-    this.#refs.clock.textContent = new Date().toLocaleTimeString([], {
-      hour12: false,
-    });
+    setText(this.#refs.clock, formatClock(Date.now(), this.#offsetMinutes));
     const st = this.#status;
     if (st?.updatedAt)
-      this.#refs.age.textContent = `Updated ${formatAge(Date.now() - Date.parse(st.updatedAt))}`;
+      setText(
+        this.#refs.age,
+        `Updated ${formatAge(Date.now() - Date.parse(st.updatedAt))}`,
+      );
   }
 
   #noteError(e, { write = false } = {}) {
@@ -180,6 +186,13 @@ class LteApp extends HTMLElement {
     }
     if (e.status === 401) this.#authError = true;
     if (e.status === 403) this.#canWrite = false;
+  }
+
+  async #pollTimezone() {
+    const offset = await fetchTimezoneOffset();
+    if (offset === undefined || offset === this.#offsetMinutes) return;
+    this.#offsetMinutes = offset;
+    this.#render();
   }
 
   async #pollStatus() {
@@ -277,11 +290,14 @@ class LteApp extends HTMLElement {
       serverLost: this.#statusError !== null || this.#authError,
     });
     r.link.classList.toggle("lost", ind.lost);
-    r.linkText.textContent = ind.text;
+    setText(r.linkText, ind.text);
     this.#tick();
-    r.age.textContent = st
-      ? `Updated ${formatAge(st.updatedAt ? now - Date.parse(st.updatedAt) : undefined)}`
-      : "Loading...";
+    setText(
+      r.age,
+      st
+        ? `Updated ${formatAge(st.updatedAt ? now - Date.parse(st.updatedAt) : undefined)}`
+        : "Loading...",
+    );
 
     const notices = [];
     if (this.#authError)
@@ -289,9 +305,13 @@ class LteApp extends HTMLElement {
     else if (this.#statusError) notices.push(["err", this.#statusError]);
     if (!this.#canWrite)
       notices.push(["", "Admin rights required to send, delete or reset."]);
-    r.notices.replaceChildren(
-      ...notices.map(([k, m]) => el("p", `notice ${k}`, m)),
-    );
+    const noticeKey = JSON.stringify(notices);
+    if (noticeKey !== this.#noticeKey) {
+      this.#noticeKey = noticeKey;
+      r.notices.replaceChildren(
+        ...notices.map(([k, m]) => el("p", `notice ${k}`, m)),
+      );
+    }
 
     r.main.dataset.tab = this.#tab;
     for (const [id, b] of Object.entries(r.tabs))
@@ -299,7 +319,7 @@ class LteApp extends HTMLElement {
     const unread = this.#messages.filter(
       (m) => m.direction !== "out" && !m.read,
     ).length;
-    r.tabs.sms.textContent = unread ? `SMS (${unread})` : "SMS";
+    setText(r.tabs.sms, unread ? `SMS (${unread})` : "SMS");
 
     r.signal.data = { signal: st?.signal, stale };
     r.connection.data = { status: st ?? undefined, stale };
@@ -316,6 +336,7 @@ class LteApp extends HTMLElement {
       canWrite: this.#canWrite,
       error: this.#smsError,
       handlers: this.#handlers,
+      offsetMinutes: this.#offsetMinutes,
     };
   }
 }

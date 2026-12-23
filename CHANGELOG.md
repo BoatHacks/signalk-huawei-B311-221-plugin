@@ -2,6 +2,17 @@
 
 ## Unreleased
 
+- Web page: panels and the message list now update in place, so keyboard
+  focus, text selection and clicks are no longer lost on each poll.
+- Web page: the clock and message times show ship time (from
+  `environment.time.timezoneOffset`), or UTC with `Z`, never the
+  browser's timezone. Dates are `YYYY-MM-DD`.
+- Web page: "Set used data" is an inline field instead of a browser
+  prompt.
+- Web page: follows the Signal K visuals guideline more closely: 48 px
+  touch targets, new button and input style, `#080a0c` background and
+  `theme-color`, and the app icon as favicon.
+
 ## 0.1.6 - 2026-10-21
 
 - Fixed: after the router had been unreachable, a probe that failed with a
