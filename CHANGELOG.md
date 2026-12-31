@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 0.1.7 - 2026-12-31
 
 - Fixed: a slight dip in the router's traffic counter was treated as a
   counter reset and added the router's whole lifetime total (hundreds of
