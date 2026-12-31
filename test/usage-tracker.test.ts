@@ -116,6 +116,33 @@ describe("counter reset", () => {
     assert.equal(r2.addedBytes, 15);
   });
 
+  it("a small step back is not a reset and adds nothing", () => {
+    const u = createUsageTracker({
+      plan: plan(),
+      now: () => t("2026-03-10T00:00:00Z"),
+    });
+    const total = 422_843_900_489;
+    u.update(s(total, total, "2026-03-10T00:00:00Z"));
+    const r = u.update(s(total, total - 4_500_000, "2026-03-10T00:01:00Z"));
+    assert.equal(r.counterReset, false);
+    assert.equal(r.addedBytes, 0);
+    assert.equal(r.snapshot?.usedBytes, 0);
+    // counting continues from the lower value
+    const r2 = u.update(s(total, total - 4_000_000, "2026-03-10T00:02:00Z"));
+    assert.equal(r2.addedBytes, 500_000);
+  });
+
+  it("only a fall below half counts as a reset", () => {
+    const u = createUsageTracker({
+      plan: plan(),
+      now: () => t("2026-03-10T00:00:00Z"),
+    });
+    u.update(s(1000, 1000, "2026-03-10T00:00:00Z"));
+    const r = u.update(s(500, 499, "2026-03-10T00:01:00Z"));
+    assert.equal(r.counterReset, true);
+    assert.equal(r.addedBytes, 499);
+  });
+
   it("directions are handled independently", () => {
     const u = createUsageTracker({
       plan: plan(),

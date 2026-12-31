@@ -2,6 +2,11 @@
 
 ## Unreleased
 
+- Fixed: a slight dip in the router's traffic counter was treated as a
+  counter reset and added the router's whole lifetime total (hundreds of
+  GB) to the plan's used data. Only a fall to below half now counts as a
+  reset. A total that is already wrong stays until you correct it with
+  "Set used data" or the period ends.
 - Web page: panels and the message list now update in place, so keyboard
   focus, text selection and clicks are no longer lost on each poll.
 - Web page: the clock and message times show ship time (from

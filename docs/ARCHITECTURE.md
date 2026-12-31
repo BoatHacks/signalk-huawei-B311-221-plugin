@@ -52,7 +52,8 @@ back off. `AuthFailed` stops polling until config changes.
 
 ### 2.3 UsageTracker
 Turns counter samples into plan usage: delta from the last sample,
-negative delta treated as a counter reset, plan-period rollover on the
+a fall to below half treated as a counter reset (smaller dips add
+nothing), plan-period rollover on the
 configured reset day. Pure logic (no I/O) plus a persistence adapter, so
 it is unit-testable with synthetic counter sequences.
 
