@@ -71,9 +71,10 @@ through Status Tiles.
 ### 3.2 Plan period
 
 `active` → (reset day reached) → `active` with a fresh baseline. Usage
-since the last router-counter reset is added to the accumulated total;
-a router counter that goes *down* is treated as a reset, not negative
-usage.
+since the last router-counter reset is added to the accumulated total.
+A router counter that falls to less than half is treated as a reset, not
+negative usage. A smaller step back (the router's totals sometimes dip
+slightly) adds nothing, and counting continues from the new value.
 
 ### 3.3 SMS message
 

@@ -7,9 +7,12 @@
 //   (31 in February means the 28th/29th).
 // - Usage = upload + download deltas. Upload and download are compared
 //   independently against the previous counter sample.
-// - A counter that goes DOWN is a router counter reset: the new value counts
-//   as usage since that reset. Known limitation: a reset hidden by downtime
-//   (new value >= old value) is undetectable and under-counts.
+// - A counter that falls to less than half is a router counter reset: the new
+//   value counts as usage since that reset. A smaller step back is jitter (the
+//   router's totals sometimes dip by a few kB or MB): it adds nothing and
+//   counting continues from the new value. Counting a dip as a reset would add
+//   the router's whole lifetime total. Known limitation: a reset hidden by
+//   downtime (new value >= half the old value) under-counts.
 // - The first sample ever seen (no lastCounter) is only a baseline.
 // - Usage during downtime across period boundaries is attributed to the
 //   period containing the sample (it cannot be split); no double counting.
@@ -38,7 +41,7 @@ export interface UsageUpdate {
   levelChanged: boolean;
   /** Bytes (up + down) added to the account by this sample. */
   addedBytes: number;
-  /** A router counter reset was detected (counter went down). */
+  /** A router counter reset was detected (counter fell below half). */
   counterReset: boolean;
   /** A new plan period started because of this sample. */
   periodRolledOver: boolean;
@@ -67,6 +70,9 @@ export interface UsageTracker {
   reset(at?: number): UsageUpdate;
   currentLevel(): UsageLevel;
 }
+
+/** A counter below this fraction of the previous sample was reset. */
+const RESET_FRACTION = 0.5;
 
 /** Absolute ratio margin below a threshold before the level steps down. */
 export const HYSTERESIS = 0.02;
@@ -241,6 +247,7 @@ export function createUsageTracker(
       if (last) {
         const delta = (cur: number, prev: number): number => {
           if (cur >= prev) return cur - prev;
+          if (cur >= prev * RESET_FRACTION) return 0;
           counterReset = true;
           return cur;
         };
